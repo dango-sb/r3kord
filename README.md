@@ -1,7 +1,7 @@
 # DJ Set Recorder
 
 Records audio straight from Rekordbox (including SoundCloud and other streaming tracks) to 24-bit WAV.
-Shows L/R levels, a clip indicator and a live frequency analyzer (spectrum or scrolling spectrogram).
+Shows L/R levels, a clip indicator and a live frequency spectrum. Has a mini mode that can stay on top of Rekordbox.
 
 ## Requirements
 
@@ -49,10 +49,16 @@ Recordings are saved to Music → DJ Sets (change it in settings).
 - CLIP lights up red on clipping. Lower Master in Rekordbox or the gain slider, then click CLIP to reset.
 - Too quiet: raise gain in settings (up to +12 dB).
 
-## Frequency analyzer
+## Frequency spectrum
 
-- SPECTRUM: live bars from 20 Hz to 20 kHz, split into SUB / BASS / MIDS / HIGHS.
-- SPECTROGRAM: the last 10 seconds scrolling left; low frequencies at the bottom, brighter = louder.
+Live bars from 20 Hz to 20 kHz, split into SUB / BASS / MIDS / HIGHS.
+
+## Mini mode and keep on top
+
+- Double-click the timer to shrink the window to a mini bar: record button, time and level meters.
+- Double-click the mini bar to bring the full window back.
+- The pin icon keeps the window on top of all other apps, including Rekordbox in full screen.
+- Drag the window by any empty area.
 
 ## With a DJ controller (DDJ-FLX4, DDJ-400, etc.)
 

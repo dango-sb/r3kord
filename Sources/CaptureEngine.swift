@@ -96,19 +96,8 @@ final class CaptureEngine {
         guard format.mSampleRate > 0, format.mChannelsPerFrame > 0 else {
             throw AudioError(message: "Could not detect the audio format")
         }
-        sampleRate = format.mSampleRate
         let channels = Int(format.mChannelsPerFrame)
         let offset = min(config.channelOffset, max(0, channels - 2))
-
-        guard let pcmFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
-              let pcmBuffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: 16_384) else {
-            throw AudioError(message: "Could not prepare the audio buffer")
-        }
-        ioQueue.sync {
-            tapChannels = channels
-            channelOffset = offset
-            buffer = pcmBuffer
-        }
 
         let tapList: [[String: Any]] = [[
             kAudioSubTapDriftCompensationKey: true,
@@ -133,12 +122,41 @@ final class CaptureEngine {
                     "Could not create the capture device")
         aggregateID = newAggregate
 
+        // Audio arrives at the capture device's clock rate, which can differ from the
+        // tap's own format (e.g. tap 48 kHz, controller 44.1 kHz). Using the wrong one
+        // makes the recording play back pitched up or down.
+        sampleRate = Self.deviceSampleRate(aggregateID) ?? format.mSampleRate
+
+        guard let pcmFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
+              let pcmBuffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: 16_384) else {
+            throw AudioError(message: "Could not prepare the audio buffer")
+        }
+        ioQueue.sync {
+            tapChannels = channels
+            channelOffset = offset
+            buffer = pcmBuffer
+        }
+
         var newProc: AudioDeviceIOProcID?
         try caCheck(AudioDeviceCreateIOProcIDWithBlock(&newProc, aggregateID, ioQueue) { [weak self] _, input, _, _, _ in
             self?.process(input)
         }, "Could not start audio capture")
         procID = newProc
         try caCheck(AudioDeviceStart(aggregateID, procID), "Could not start audio capture")
+    }
+
+    /// Sample rate of the input stream the IOProc actually receives.
+    private static func deviceSampleRate(_ device: AudioObjectID) -> Double? {
+        let streams = CA.objectList(device, kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)
+        if let last = streams.last,
+           let asbd = try? CA.value(last, kAudioStreamPropertyVirtualFormat, initial: AudioStreamBasicDescription()),
+           asbd.mSampleRate > 0 {
+            return asbd.mSampleRate
+        }
+        if let rate = try? CA.value(device, kAudioDevicePropertyNominalSampleRate, initial: Float64(0)), rate > 0 {
+            return rate
+        }
+        return nil
     }
 
     func stop() {

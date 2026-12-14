@@ -48,11 +48,9 @@ final class RecorderModel: ObservableObject {
     @Published private(set) var lastFile: URL?
     @Published private(set) var spectrum: [Float]
     @Published private(set) var spectrumPeaks: [Float]
-    @Published private(set) var spectrogram: CGImage?
 
     static let bandCount = 72
     private let analyzer = SpectrumAnalyzer(bandCount: RecorderModel.bandCount)
-    private let spectrogramRenderer = SpectrogramRenderer(width: 300, height: RecorderModel.bandCount)
     private let sampleScratch: UnsafeMutablePointer<Float> = {
         let p = UnsafeMutablePointer<Float>.allocate(capacity: SpectrumAnalyzer.fftSize)
         p.initialize(repeating: 0, count: SpectrumAnalyzer.fftSize)
@@ -354,8 +352,6 @@ final class RecorderModel: ObservableObject {
         }
         spectrum = bars
         spectrumPeaks = peaks
-        spectrogramRenderer.append(fresh)
-        spectrogram = spectrogramRenderer.makeImage()
     }
 
     var advice: (text: String, color: Color) {

@@ -56,30 +56,112 @@ enum Theme {
 struct ContentView: View {
     @EnvironmentObject var model: RecorderModel
     @State private var showSettings = false
-    @AppStorage("analyzerMode") private var mode = "spectrum"
+    @AppStorage("miniMode") private var mini = false
+    @AppStorage("pinnedOnTop") private var pinned = false
     @State private var blink = false
 
     var body: some View {
+        Group {
+            if mini { miniView } else { fullView }
+        }
+        .background(Color.black)
+        .background(WindowAccessor { window in
+            configure(window)
+        })
+        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
+            blink.toggle()
+        }
+    }
+
+    // MARK: Window
+
+    private func configure(_ window: NSWindow) {
+        let level: NSWindow.Level = pinned ? .floating : .normal
+        if window.level != level { window.level = level }
+        if pinned {
+            window.collectionBehavior.insert([.canJoinAllSpaces, .fullScreenAuxiliary])
+        } else {
+            window.collectionBehavior.remove([.canJoinAllSpaces, .fullScreenAuxiliary])
+        }
+        window.isMovableByWindowBackground = true
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = mini
+        }
+    }
+
+    private var pinButton: some View {
+        Button {
+            pinned.toggle()
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .font(.system(size: mini ? 11 : 12))
+                .foregroundStyle(pinned ? Theme.green : Theme.dim)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(pinned ? "Unpin (stop keeping on top)" : "Keep on top of all windows")
+    }
+
+    private var statusBadge: some View {
+        Text(model.isRecording ? "● REC" : (model.isCapturing ? "● LIVE" : "○ IDLE"))
+            .foregroundStyle(model.isRecording ? (blink ? Theme.green : Theme.dim) : (model.isCapturing ? Theme.green : Theme.dim))
+    }
+
+    // MARK: Mini
+
+    private var miniView: some View {
+        HStack(spacing: 12) {
+            RecordButton(isRecording: model.isRecording, size: 40) { model.toggleRecording() }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(formatTime(model.elapsed))
+                        .font(Theme.mono(22, .light))
+                        .foregroundStyle(model.isRecording ? Theme.green : Theme.text)
+                    statusBadge.font(Theme.mono(10))
+                    Spacer(minLength: 4)
+                    ClipLight(on: model.clipped) { model.resetClip() }
+                    pinButton
+                }
+                MiniMeter(level: model.levelL, hold: model.holdL)
+                MiniMeter(level: model.levelR, hold: model.holdR)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(width: 320)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { mini = false }
+        .help("Double-click to expand")
+    }
+
+    // MARK: Full
+
+    private var fullView: some View {
         VStack(alignment: .leading, spacing: 18) {
             // Status line
             HStack(spacing: 8) {
-                Text(model.isRecording ? "● REC" : (model.isCapturing ? "● LIVE" : "○ IDLE"))
-                    .foregroundStyle(model.isRecording ? (blink ? Theme.green : Theme.dim) : (model.isCapturing ? Theme.green : Theme.dim))
+                statusBadge
                 Text(model.statusText)
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                Spacer(minLength: 8)
+                pinButton
             }
             .font(Theme.mono(12))
 
             // Record + timer
             HStack(spacing: 22) {
-                RecordButton(isRecording: model.isRecording) { model.toggleRecording() }
+                RecordButton(isRecording: model.isRecording, size: 74) { model.toggleRecording() }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(formatTime(model.elapsed))
                         .font(Theme.mono(40, .light))
-                        .foregroundStyle(model.isRecording ? Theme.green : Theme.dim)
-                        .shadow(color: Theme.green.opacity(model.isRecording ? 0.6 : 0), radius: 8)
+                        .foregroundStyle(model.isRecording ? Theme.green : Theme.text)
+                        .shadow(color: Theme.green.opacity(model.isRecording ? 0.5 : 0), radius: 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { mini = true }
+                        .help("Double-click for mini mode")
                     Text(subline)
                         .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
@@ -103,19 +185,8 @@ struct ContentView: View {
                 ClipLight(on: model.clipped) { model.resetClip() }
             }
 
-            // Frequency analyzer
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 14) {
-                    ModeTab(title: "SPECTRUM", selected: mode == "spectrum") { mode = "spectrum" }
-                    ModeTab(title: "SPECTROGRAM", selected: mode == "spectrogram") { mode = "spectrogram" }
-                    Spacer()
-                }
-                if mode == "spectrogram" {
-                    SpectrogramView(image: model.spectrogram)
-                } else {
-                    SpectrumView(bands: model.spectrum, peaks: model.spectrumPeaks)
-                }
-            }
+            // Frequency spectrum
+            SpectrumView(bands: model.spectrum, peaks: model.spectrumPeaks)
 
             if let last = model.lastFile, !model.isRecording {
                 TextButton(title: "[ show last recording in finder ]") {
@@ -147,10 +218,6 @@ struct ContentView: View {
         .padding(.top, 30)
         .padding(.bottom, 22)
         .frame(width: 580)
-        .background(Color.black)
-        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
-            blink.toggle()
-        }
     }
 
     private var subline: String {
@@ -159,6 +226,21 @@ struct ContentView: View {
             return "\(formatBytes(model.bytesWritten)) · \(name)"
         }
         return model.isCapturing ? "ready · wav 24-bit · ⌘R" : "no signal source"
+    }
+}
+
+/// Gives SwiftUI views access to their NSWindow.
+struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { if let window = view.window { onWindow(window) } }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { if let window = nsView.window { onWindow(window) } }
     }
 }
 
@@ -254,27 +336,9 @@ struct TextButton: View {
     }
 }
 
-struct ModeTab: View {
-    let title: String
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(Theme.mono(11, selected ? .bold : .regular))
-                .foregroundStyle(selected ? Theme.green : Theme.dim)
-                .padding(.bottom, 3)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(selected ? Theme.green : Color.clear).frame(height: 1)
-                }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 struct RecordButton: View {
     let isRecording: Bool
+    var size: CGFloat = 74
     let action: () -> Void
 
     var body: some View {
@@ -282,16 +346,16 @@ struct RecordButton: View {
             ZStack {
                 Circle()
                     .strokeBorder(Theme.green.opacity(isRecording ? 1 : 0.6), lineWidth: 1.5)
-                    .frame(width: 74, height: 74)
-                    .shadow(color: Theme.green.opacity(isRecording ? 0.8 : 0), radius: 10)
+                    .frame(width: size, height: size)
+                    .shadow(color: Theme.green.opacity(isRecording ? 0.8 : 0), radius: size / 7)
                 if isRecording {
                     Rectangle()
                         .fill(Theme.green)
-                        .frame(width: 22, height: 22)
+                        .frame(width: size * 0.3, height: size * 0.3)
                 } else {
                     Circle()
                         .fill(Theme.green)
-                        .frame(width: 26, height: 26)
+                        .frame(width: size * 0.35, height: size * 0.35)
                 }
             }
             .contentShape(Circle())
@@ -370,6 +434,31 @@ struct MeterBar: View {
             }
             .frame(height: 8)
         }
+    }
+}
+
+struct MiniMeter: View {
+    let level: Float
+    let hold: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Theme.faint.opacity(0.5))
+                LinearGradient(stops: MeterBar.stops, startPoint: .leading, endPoint: .trailing)
+                    .mask(alignment: .leading) {
+                        Rectangle().frame(width: width * MeterBar.fraction(level))
+                    }
+                if hold > MeterBar.minDB {
+                    Rectangle()
+                        .fill(hold > -0.5 ? Theme.alert : Theme.bright)
+                        .frame(width: 2)
+                        .offset(x: max(0, width * MeterBar.fraction(hold) - 2))
+                }
+            }
+        }
+        .frame(height: 5)
     }
 }
 
@@ -482,45 +571,6 @@ struct FrequencyAxis: View {
             }
         }
         .frame(height: 12)
-    }
-}
-
-struct SpectrogramView: View {
-    let image: CGImage?
-
-    var body: some View {
-        VStack(spacing: 4) {
-            ZStack {
-                Color.black
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .interpolation(.medium)
-                }
-                GeometryReader { geo in
-                    ForEach(frequencyMarks.filter { [60, 250, 1000, 4000, 16000].contains($0.hz) }, id: \.hz) { mark in
-                        Text(mark.label)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.bright)
-                            .shadow(color: .black, radius: 2)
-                            .fixedSize()
-                            .position(x: geo.size.width - 16,
-                                      y: geo.size.height * (1 - SpectrumAnalyzer.position(of: mark.hz)))
-                    }
-                }
-            }
-            .frame(height: 130)
-            .clipped()
-            .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
-
-            HStack {
-                Text("−10 s")
-                Spacer()
-                Text("now")
-            }
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.dim)
-        }
     }
 }
 
