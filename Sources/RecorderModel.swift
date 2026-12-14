@@ -365,8 +365,8 @@ final class RecorderModel: ObservableObject {
         }
         switch recentPeakDB {
         case ..<(-60): return ("> silence. play a track", Theme.dim)
-        case ..<(-18): return ("> too quiet. raise Master or gain", Theme.green)
-        case ..<(-1): return ("> level ok", Theme.green)
+        case ..<(-18): return ("> too quiet. raise Master or gain", Theme.text)
+        case ..<(-1): return ("> level ok", Theme.text)
         default: return ("> on the edge. turn it down a bit", Theme.bright)
         }
     }

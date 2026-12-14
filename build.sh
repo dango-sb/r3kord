@@ -17,15 +17,18 @@ BIN="$APP/Contents/MacOS/DJSetRecorder"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-for ARCH in arm64 x86_64; do
+# Local build: only this Mac's processor (fast). CI: universal (Apple Silicon + Intel).
+if [[ "${1:-}" == "--ci" ]]; then ARCHS="arm64 x86_64"; else ARCHS="$(uname -m)"; fi
+
+for ARCH in $ARCHS; do
   echo "Building for ${ARCH}..."
   swiftc -O -parse-as-library -swift-version 5 \
     -target "$ARCH-apple-macos14.4" \
     Sources/*.swift \
     -o "build/DJSetRecorder-$ARCH"
 done
-lipo -create build/DJSetRecorder-arm64 build/DJSetRecorder-x86_64 -output "$BIN"
-rm build/DJSetRecorder-arm64 build/DJSetRecorder-x86_64
+lipo -create build/DJSetRecorder-* -output "$BIN"
+rm build/DJSetRecorder-*
 
 cp Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"

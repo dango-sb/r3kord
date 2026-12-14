@@ -30,8 +30,10 @@ enum CA {
         var addr = address(selector, scope)
         var size = UInt32(MemoryLayout<T>.size)
         var result = initial
-        try caCheck(AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &result),
-                    "Could not read an audio device property")
+        let status = withUnsafeMutableBytes(of: &result) { raw in
+            AudioObjectGetPropertyData(object, &addr, 0, nil, &size, raw.baseAddress!)
+        }
+        try caCheck(status, "Could not read an audio device property")
         return result
     }
 

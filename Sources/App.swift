@@ -38,11 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 // MARK: - Theme
 
 enum Theme {
-    static let green = Color(red: 0, green: 1, blue: 0.255)          // #00FF41
-    static let bright = Color(red: 0.75, green: 1, blue: 0.8)        // near-white green
-    static let dim = Color(red: 0, green: 1, blue: 0.255).opacity(0.5)
-    static let faint = Color(red: 0, green: 1, blue: 0.255).opacity(0.12)
-    static let deep = Color(red: 0, green: 0.23, blue: 0.06)
+    static let green = Color(red: 0, green: 1, blue: 0.255)          // #00FF41 accent
+    static let text = Color(red: 0.42, green: 0.96, blue: 0.55)      // soft phosphor green for reading
+    static let bright = Color(red: 0.78, green: 1, blue: 0.82)       // near-white green
+    static let dim = Color(red: 0.42, green: 0.96, blue: 0.55).opacity(0.78)
+    static let faint = Color(red: 0, green: 1, blue: 0.255).opacity(0.2)
+    static let deep = Color(red: 0, green: 0.28, blue: 0.08)
     static let alert = Color(red: 1, green: 0.2, blue: 0.2)
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
@@ -69,7 +70,7 @@ struct ContentView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(Theme.mono(11))
+            .font(Theme.mono(12))
 
             // Record + timer
             HStack(spacing: 22) {
@@ -80,7 +81,7 @@ struct ContentView: View {
                         .foregroundStyle(model.isRecording ? Theme.green : Theme.dim)
                         .shadow(color: Theme.green.opacity(model.isRecording ? 0.6 : 0), radius: 8)
                     Text(subline)
-                        .font(Theme.mono(11))
+                        .font(Theme.mono(12))
                         .foregroundStyle(Theme.dim)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -96,7 +97,7 @@ struct ContentView: View {
 
             HStack {
                 Text(model.advice.text)
-                    .font(Theme.mono(11))
+                    .font(Theme.mono(13, .medium))
                     .foregroundStyle(model.advice.color)
                 Spacer()
                 ClipLight(on: model.clipped) { model.resetClip() }
@@ -124,13 +125,13 @@ struct ContentView: View {
 
             if let hint = model.hintText {
                 Text("> " + hint)
-                    .font(Theme.mono(11))
+                    .font(Theme.mono(12))
                     .foregroundStyle(Theme.bright)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error = model.errorText {
                 Text("> ERROR: " + error)
-                    .font(Theme.mono(11))
+                    .font(Theme.mono(12))
                     .foregroundStyle(Theme.alert)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -188,8 +189,8 @@ struct SettingsView: View {
                 HStack {
                     Slider(value: $model.gainDB, in: -12...12, step: 0.5)
                     Text(String(format: "%+.1f dB", model.gainDB))
-                        .foregroundStyle(Theme.green)
-                        .frame(width: 70, alignment: .trailing)
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 76, alignment: .trailing)
                     TextButton(title: "[0]") { model.gainDB = 0 }
                 }
             }
@@ -210,7 +211,7 @@ struct SettingsView: View {
             TextButton(title: "[ reconnect ]") { model.reconnect() }
                 .padding(.top, 2)
         }
-        .font(Theme.mono(11))
+        .font(Theme.mono(12))
         .padding(12)
         .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
         .disabled(model.isRecording)
@@ -229,7 +230,7 @@ struct SettingRow<Content: View>: View {
         HStack(spacing: 12) {
             Text(label)
                 .foregroundStyle(Theme.dim)
-                .frame(width: 70, alignment: .leading)
+                .frame(width: 76, alignment: .leading)
             content()
         }
     }
@@ -245,8 +246,8 @@ struct TextButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.mono(11))
-                .foregroundStyle(hover ? Theme.bright : Theme.green)
+                .font(Theme.mono(12))
+                .foregroundStyle(hover ? Theme.bright : Theme.text)
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -261,7 +262,7 @@ struct ModeTab: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.mono(10, selected ? .bold : .regular))
+                .font(Theme.mono(11, selected ? .bold : .regular))
                 .foregroundStyle(selected ? Theme.green : Theme.dim)
                 .padding(.bottom, 3)
                 .overlay(alignment: .bottom) {
@@ -308,7 +309,7 @@ struct ClipLight: View {
     var body: some View {
         Button(action: reset) {
             Text("CLIP")
-                .font(Theme.mono(10, .bold))
+                .font(Theme.mono(11, .bold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .foregroundStyle(on ? Color.black : Theme.dim)
@@ -348,7 +349,7 @@ struct MeterBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(Theme.mono(10))
+                .font(Theme.mono(11))
                 .foregroundStyle(Theme.dim)
                 .frame(width: 12)
             GeometryReader { geo in
@@ -379,7 +380,7 @@ struct MeterScale: View {
         GeometryReader { geo in
             ForEach(marks, id: \.self) { mark in
                 Text("\(Int(mark))")
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
                     .fixedSize()
                     .position(x: geo.size.width * MeterBar.fraction(mark), y: 6)
@@ -429,7 +430,7 @@ struct SpectrumView: View {
                         context.stroke(line, with: .color(Theme.faint), lineWidth: 1)
                     }
                     context.draw(
-                        Text(zone.2).font(Theme.mono(9)).foregroundColor(Theme.dim),
+                        Text(zone.2).font(Theme.mono(10)).foregroundColor(Theme.dim),
                         at: CGPoint(x: x + 4, y: 3), anchor: .topLeading)
                 }
                 // Horizontal dB grid
@@ -474,7 +475,7 @@ struct FrequencyAxis: View {
         GeometryReader { geo in
             ForEach(frequencyMarks, id: \.hz) { mark in
                 Text(mark.label)
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
                     .fixedSize()
                     .position(x: geo.size.width * SpectrumAnalyzer.position(of: mark.hz), y: 6)
@@ -499,8 +500,9 @@ struct SpectrogramView: View {
                 GeometryReader { geo in
                     ForEach(frequencyMarks.filter { [60, 250, 1000, 4000, 16000].contains($0.hz) }, id: \.hz) { mark in
                         Text(mark.label)
-                            .font(Theme.mono(9))
-                            .foregroundStyle(Theme.bright.opacity(0.8))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.bright)
+                            .shadow(color: .black, radius: 2)
                             .fixedSize()
                             .position(x: geo.size.width - 16,
                                       y: geo.size.height * (1 - SpectrumAnalyzer.position(of: mark.hz)))
@@ -516,7 +518,7 @@ struct SpectrogramView: View {
                 Spacer()
                 Text("now")
             }
-            .font(Theme.mono(9))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.dim)
         }
     }
