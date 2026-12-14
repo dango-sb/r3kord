@@ -1,0 +1,314 @@
+import AVFoundation
+import AudioToolbox
+import CoreAudio
+import Foundation
+
+/// Captures audio from Rekordbox (or the whole Mac) with a Core Audio process tap,
+/// measures peak levels, keeps recent samples for the spectrum analyzer
+/// and optionally writes a 24-bit WAV file.
+final class CaptureEngine {
+    struct Config {
+        /// Process objects to capture. nil = all sound of the Mac.
+        var includeOnly: [AudioObjectID]?
+        /// Device to tap a specific output stream of. nil = stereo mixdown of everything.
+        var tapDeviceUID: String?
+        var stream: Int = 0
+        /// First channel (inside the stream) of the stereo pair to record.
+        var channelOffset: Int = 0
+        /// Device used as the clock of the capture.
+        var clockDeviceUID: String?
+    }
+
+    struct Snapshot {
+        var peakL: Float = 0
+        var peakR: Float = 0
+        var clipped = false
+        var framesWritten: Int64 = 0
+        var writeError: String?
+    }
+
+    private let ioQueue = DispatchQueue(label: "djsetrecorder.capture", qos: .userInteractive)
+    private(set) var sampleRate: Double = 48_000
+
+    private var tapID = unknownObject
+    private var aggregateID = unknownObject
+    private var procID: AudioDeviceIOProcID?
+
+    // Owned by ioQueue
+    private var tapChannels = 2
+    private var channelOffset = 0
+    private var file: AVAudioFile?
+    private var buffer: AVAudioPCMBuffer?
+
+    // Shared between threads, protected by lock
+    private let lock = NSLock()
+    private var shared = Snapshot()
+    private var gain: Float = 1
+    static let ringSize = 16_384   // power of two
+    private let ring: UnsafeMutablePointer<Float>
+    private var ringIndex = 0
+
+    init() {
+        ring = .allocate(capacity: Self.ringSize)
+        ring.initialize(repeating: 0, count: Self.ringSize)
+    }
+
+    deinit {
+        stop()
+        ring.deallocate()
+    }
+
+    // MARK: Capture
+
+    func start(_ config: Config) throws {
+        stop()
+        do {
+            try startUnchecked(config)
+        } catch {
+            stop()
+            throw error
+        }
+    }
+
+    private func startUnchecked(_ config: Config) throws {
+        let description: CATapDescription
+        switch (config.includeOnly, config.tapDeviceUID) {
+        case let (processes?, uid?):
+            description = CATapDescription(processes: processes, deviceUID: uid, stream: UInt(config.stream))
+        case let (processes?, nil):
+            description = CATapDescription(stereoMixdownOfProcesses: processes)
+        case let (nil, uid?):
+            description = CATapDescription(excludingProcesses: [], deviceUID: uid, stream: UInt(config.stream))
+        case (nil, nil):
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        }
+        description.name = "DJ Set Recorder"
+        description.uuid = UUID()
+        description.isPrivate = true
+        description.muteBehavior = .unmuted
+
+        var newTap = unknownObject
+        try caCheck(AudioHardwareCreateProcessTap(description, &newTap),
+                    "Could not connect to the audio. Check the permission in System Settings → Privacy & Security → Screen & System Audio Recording")
+        tapID = newTap
+
+        let format = try CA.value(tapID, kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())
+        guard format.mSampleRate > 0, format.mChannelsPerFrame > 0 else {
+            throw AudioError(message: "Could not detect the audio format")
+        }
+        sampleRate = format.mSampleRate
+        let channels = Int(format.mChannelsPerFrame)
+        let offset = min(config.channelOffset, max(0, channels - 2))
+
+        guard let pcmFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
+              let pcmBuffer = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: 16_384) else {
+            throw AudioError(message: "Could not prepare the audio buffer")
+        }
+        ioQueue.sync {
+            tapChannels = channels
+            channelOffset = offset
+            buffer = pcmBuffer
+        }
+
+        let tapList: [[String: Any]] = [[
+            kAudioSubTapDriftCompensationKey: true,
+            kAudioSubTapUIDKey: description.uuid.uuidString,
+        ]]
+        var aggregate: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "DJ Set Recorder",
+            kAudioAggregateDeviceUIDKey: "DJSetRecorder-\(UUID().uuidString)",
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceTapListKey: tapList,
+        ]
+        if let clock = config.tapDeviceUID ?? config.clockDeviceUID, !clock.isEmpty {
+            let subDevices: [[String: Any]] = [[kAudioSubDeviceUIDKey: clock]]
+            aggregate[kAudioAggregateDeviceMainSubDeviceKey] = clock
+            aggregate[kAudioAggregateDeviceSubDeviceListKey] = subDevices
+        }
+
+        var newAggregate = unknownObject
+        try caCheck(AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &newAggregate),
+                    "Could not create the capture device")
+        aggregateID = newAggregate
+
+        var newProc: AudioDeviceIOProcID?
+        try caCheck(AudioDeviceCreateIOProcIDWithBlock(&newProc, aggregateID, ioQueue) { [weak self] _, input, _, _, _ in
+            self?.process(input)
+        }, "Could not start audio capture")
+        procID = newProc
+        try caCheck(AudioDeviceStart(aggregateID, procID), "Could not start audio capture")
+    }
+
+    func stop() {
+        if let procID, aggregateID != unknownObject {
+            _ = AudioDeviceStop(aggregateID, procID)
+            _ = AudioDeviceDestroyIOProcID(aggregateID, procID)
+        }
+        procID = nil
+        if aggregateID != unknownObject {
+            _ = AudioHardwareDestroyAggregateDevice(aggregateID)
+            aggregateID = unknownObject
+        }
+        if tapID != unknownObject {
+            _ = AudioHardwareDestroyProcessTap(tapID)
+            tapID = unknownObject
+        }
+    }
+
+    // MARK: Recording
+
+    func startRecording(to url: URL) throws {
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 24,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let newFile = try AVAudioFile(forWriting: url, settings: settings,
+                                      commonFormat: .pcmFormatFloat32, interleaved: false)
+        lock.lock()
+        shared.framesWritten = 0
+        shared.writeError = nil
+        shared.clipped = false
+        lock.unlock()
+        ioQueue.sync { file = newFile }
+    }
+
+    /// Closing the file (releasing it) finalizes the WAV header.
+    func stopRecording() {
+        ioQueue.sync { file = nil }
+    }
+
+    // MARK: Levels & samples
+
+    func takeSnapshot() -> Snapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        let snapshot = shared
+        shared.peakL = 0
+        shared.peakR = 0
+        return snapshot
+    }
+
+    /// Copies the most recent `count` mono samples (oldest first).
+    func copyLatestSamples(into destination: UnsafeMutablePointer<Float>, count: Int) {
+        let n = min(count, Self.ringSize)
+        lock.lock()
+        defer { lock.unlock() }
+        var index = (ringIndex - n + Self.ringSize) & (Self.ringSize - 1)
+        for i in 0..<n {
+            destination[i] = ring[index]
+            index = (index + 1) & (Self.ringSize - 1)
+        }
+    }
+
+    func clearSamples() {
+        lock.lock()
+        ring.update(repeating: 0, count: Self.ringSize)
+        lock.unlock()
+    }
+
+    func resetClip() {
+        lock.lock(); shared.clipped = false; lock.unlock()
+    }
+
+    func setGain(_ value: Float) {
+        lock.lock(); gain = value; lock.unlock()
+    }
+
+    // MARK: Audio thread
+
+    private struct ChannelPointer {
+        let pointer: UnsafeMutablePointer<Float>
+        let stride: Int
+        let frames: Int
+    }
+
+    private func locate(_ list: UnsafeMutableAudioBufferListPointer, channel: Int) -> ChannelPointer? {
+        var base = 0
+        for audioBuffer in list {
+            let count = Int(audioBuffer.mNumberChannels)
+            if channel < base + count {
+                guard count > 0, let data = audioBuffer.mData else { return nil }
+                let frames = Int(audioBuffer.mDataByteSize) / (MemoryLayout<Float>.size * count)
+                let pointer = data.assumingMemoryBound(to: Float.self).advanced(by: channel - base)
+                return ChannelPointer(pointer: pointer, stride: count, frames: frames)
+            }
+            base += count
+        }
+        return nil
+    }
+
+    private func process(_ input: UnsafePointer<AudioBufferList>) {
+        guard var buf = buffer else { return }
+        let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
+        var total = 0
+        for audioBuffer in list { total += Int(audioBuffer.mNumberChannels) }
+        guard total > 0 else { return }
+
+        // The tap's channels are the last ones of the capture device's input.
+        let first = min(max(0, total - tapChannels) + channelOffset, total - 1)
+        let second = min(first + 1, total - 1)
+        guard let left = locate(list, channel: first),
+              let right = locate(list, channel: second) else { return }
+        let frames = min(left.frames, right.frames)
+        guard frames > 0 else { return }
+
+        if frames > Int(buf.frameCapacity) {
+            guard let bigger = AVAudioPCMBuffer(pcmFormat: buf.format, frameCapacity: AVAudioFrameCount(frames)) else { return }
+            buf = bigger
+            buffer = bigger
+        }
+        guard let out = buf.floatChannelData else { return }
+
+        lock.lock()
+        let g = gain
+        lock.unlock()
+
+        let outL = out[0]
+        let outR = out[1]
+        var peakL: Float = 0
+        var peakR: Float = 0
+        for i in 0..<frames {
+            let l = left.pointer[i * left.stride] * g
+            let r = right.pointer[i * right.stride] * g
+            outL[i] = l
+            outR[i] = r
+            peakL = max(peakL, abs(l))
+            peakR = max(peakR, abs(r))
+        }
+        buf.frameLength = AVAudioFrameCount(frames)
+
+        var written: Int64 = 0
+        var writeError: String?
+        if let file {
+            do {
+                try file.write(from: buf)
+                written = Int64(frames)
+            } catch {
+                writeError = error.localizedDescription
+                self.file = nil
+            }
+        }
+
+        lock.lock()
+        shared.peakL = max(shared.peakL, peakL)
+        shared.peakR = max(shared.peakR, peakR)
+        if peakL >= 0.999 || peakR >= 0.999 { shared.clipped = true }
+        shared.framesWritten += written
+        if let writeError { shared.writeError = writeError }
+        let mask = Self.ringSize - 1
+        var index = ringIndex
+        for i in 0..<frames {
+            ring[index] = 0.5 * (outL[i] + outR[i])
+            index = (index + 1) & mask
+        }
+        ringIndex = index
+        lock.unlock()
+    }
+}

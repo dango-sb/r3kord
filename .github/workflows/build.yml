@@ -1,0 +1,41 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swiftc --version
+
+      - name: Build app
+        run: bash build.sh --ci
+
+      - name: Zip app
+        run: ditto -c -k --keepParent "build/DJ Set Recorder.app" DJ-Set-Recorder.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DJ-Set-Recorder
+          path: DJ-Set-Recorder.zip
+
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest DJ-Set-Recorder.zip \
+            --title "Latest build" \
+            --notes "Built automatically from commit ${GITHUB_SHA::7}. Download DJ-Set-Recorder.zip, unzip, move the app to Applications."
