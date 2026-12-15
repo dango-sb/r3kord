@@ -23,19 +23,19 @@ jobs:
         run: bash build.sh --ci
 
       - name: Zip app
-        run: ditto -c -k --keepParent "build/DJ Set Recorder.app" DJ-Set-Recorder.zip
+        run: ditto -c -k --keepParent "build/r3cord.app" r3cord.zip
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DJ-Set-Recorder
-          path: DJ-Set-Recorder.zip
+          name: r3cord
+          path: r3cord.zip
 
       - name: Publish "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest DJ-Set-Recorder.zip \
+          gh release create latest r3cord.zip \
             --title "Latest build" \
-            --notes "Built automatically from commit ${GITHUB_SHA::7}. Download DJ-Set-Recorder.zip, unzip, move the app to Applications."
+            --notes "Built automatically from commit ${GITHUB_SHA::7}. Download r3cord.zip, unzip, move the app to Applications."

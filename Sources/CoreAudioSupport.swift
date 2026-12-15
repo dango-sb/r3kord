@@ -83,7 +83,7 @@ struct OutputDevice: Identifiable, Hashable {
             guard streams.reduce(0, +) > 0,
                   let uid = CA.string(id, kAudioDevicePropertyDeviceUID),
                   let name = CA.string(id, kAudioObjectPropertyName),
-                  !uid.hasPrefix("DJSetRecorder") else { return nil }
+                  !uid.hasPrefix("r3cord-") else { return nil }
             return OutputDevice(id: id, uid: uid, name: name, streamChannels: streams)
         }
     }

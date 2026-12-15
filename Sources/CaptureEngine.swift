@@ -94,7 +94,7 @@ final class CaptureEngine {
         case (nil, nil):
             description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         }
-        description.name = "DJ Set Recorder"
+        description.name = "r3cord"
         description.uuid = UUID()
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -116,8 +116,8 @@ final class CaptureEngine {
             kAudioSubTapUIDKey: description.uuid.uuidString,
         ]]
         var aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "DJ Set Recorder",
-            kAudioAggregateDeviceUIDKey: "DJSetRecorder-\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "r3cord",
+            kAudioAggregateDeviceUIDKey: "r3cord-\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,

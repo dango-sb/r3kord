@@ -1,4 +1,4 @@
-# DJ Set Recorder
+# r3cord
 
 Records audio straight from Rekordbox (including SoundCloud and other streaming tracks) to 24-bit WAV.
 Shows L/R levels, a clip indicator and a live frequency spectrum. Has a mini mode that can stay on top of Rekordbox.
@@ -11,13 +11,15 @@ Shows L/R levels, a clip indicator and a live frequency spectrum. Has a mini mod
 
 ## Install
 
+If you had the older "DJ Set Recorder" app, you can delete it from Applications.
+
 ### Option A: download the ready app (easiest)
 
-1. Open the repository's **Releases** → **Latest build** and download `DJ-Set-Recorder.zip`.
-2. Unzip it and drag **DJ Set Recorder** into Applications.
+1. Open the repository's **Releases** → **Latest build** and download `r3cord.zip`.
+2. Unzip it and drag **r3cord** into Applications.
 3. The app is not signed by Apple, so macOS blocks it the first time. Try to open it once,
    then go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
-   (Or in Terminal: `xattr -dr com.apple.quarantine "/Applications/DJ Set Recorder.app"`.)
+   (Or in Terminal: `xattr -dr com.apple.quarantine "/Applications/r3cord.app"`.)
 
 A new build is published automatically after every change.
 
@@ -32,12 +34,12 @@ To update later: `cd R3kord && git pull && bash build.sh`.
 ### Permission
 
 On first launch macOS asks for permission to record audio from other apps. Click Allow.
-   If you denied it: System Settings → Privacy & Security → Screen & System Audio Recording → enable DJ Set Recorder.
+   If you denied it: System Settings → Privacy & Security → Screen & System Audio Recording → enable r3cord.
 
 
 ## Use
 
-1. Open Rekordbox, then DJ Set Recorder. It finds Rekordbox by itself.
+1. Open Rekordbox, then r3cord. It finds Rekordbox by itself.
 2. Play a track and watch the meters.
 3. Click the round button (or ⌘R) to record. Click again to stop.
 

@@ -3,12 +3,12 @@ import Combine
 import SwiftUI
 
 @main
-struct DJSetRecorderApp: App {
+struct R3cordApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @ObservedObject private var model = RecorderModel.shared
 
     var body: some Scene {
-        Window("DJ Set Recorder", id: "main") {
+        Window("r3cord", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
@@ -340,27 +340,52 @@ struct RecordButton: View {
     let isRecording: Bool
     var size: CGFloat = 74
     let action: () -> Void
+    @State private var hover = false
+
+    private var dotSize: CGFloat { size * (hover ? 0.26 : 0.35) }
+    private var squareSize: CGFloat { size * (hover ? 0.24 : 0.3) }
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .strokeBorder(Theme.green.opacity(isRecording ? 1 : 0.6), lineWidth: 1.5)
+                    .strokeBorder(Theme.green.opacity(isRecording || hover ? 1 : 0.6), lineWidth: 1.5)
                     .frame(width: size, height: size)
                     .shadow(color: Theme.green.opacity(isRecording ? 0.8 : 0), radius: size / 7)
+
+                // Hover: a thin ring keeps emanating from the dot to halfway
+                // between the dot and the outer circle, fading as it grows.
+                if hover && !isRecording {
+                    TimelineView(.animation) { timeline in
+                        let period = 1.1
+                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        let phase = CGFloat(t.truncatingRemainder(dividingBy: period) / period)
+                        let start = dotSize
+                        let end = (dotSize + size) / 2
+                        Circle()
+                            .stroke(Theme.green, lineWidth: 1)
+                            .frame(width: start + (end - start) * phase, height: start + (end - start) * phase)
+                            .opacity(Double(1 - phase))
+                    }
+                    .allowsHitTesting(false)
+                }
+
                 if isRecording {
                     Rectangle()
                         .fill(Theme.green)
-                        .frame(width: size * 0.3, height: size * 0.3)
+                        .frame(width: squareSize, height: squareSize)
                 } else {
                     Circle()
                         .fill(Theme.green)
-                        .frame(width: size * 0.35, height: size * 0.35)
+                        .frame(width: dotSize, height: dotSize)
                 }
             }
+            .frame(width: size, height: size)
             .contentShape(Circle())
+            .animation(.easeOut(duration: 0.18), value: hover)
         }
         .buttonStyle(.plain)
+        .onHover { hover = $0 }
         .keyboardShortcut("r", modifiers: .command)
         .help(isRecording ? "Stop recording (⌘R)" : "Start recording (⌘R)")
     }
