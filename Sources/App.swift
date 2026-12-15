@@ -354,21 +354,15 @@ struct RecordButton: View {
                     .frame(width: size, height: size)
                     .shadow(color: Theme.green.opacity(isRecording ? 0.8 : 0), radius: size / 7)
 
-                // Hover: a thin ring keeps emanating from the dot to halfway
-                // between the dot and the outer circle, fading as it grows.
-                if hover && !isRecording {
-                    TimelineView(.animation) { timeline in
-                        let period = 1.1
-                        let t = timeline.date.timeIntervalSinceReferenceDate
-                        let phase = CGFloat(t.truncatingRemainder(dividingBy: period) / period)
-                        let start = dotSize
-                        let end = (dotSize + size) / 2
-                        Circle()
-                            .stroke(Theme.green, lineWidth: 1)
-                            .frame(width: start + (end - start) * phase, height: start + (end - start) * phase)
-                            .opacity(Double(1 - phase))
-                    }
-                    .allowsHitTesting(false)
+                // Hover: a thin ring grows out of the dot and stops halfway
+                // between the dot and the outer circle.
+                if !isRecording {
+                    let ring = hover ? (dotSize + size) / 2 : dotSize
+                    Circle()
+                        .stroke(Theme.green, lineWidth: 1)
+                        .frame(width: ring, height: ring)
+                        .opacity(hover ? 1 : 0)
+                        .allowsHitTesting(false)
                 }
 
                 if isRecording {
@@ -383,7 +377,7 @@ struct RecordButton: View {
             }
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .animation(.easeOut(duration: 0.18), value: hover)
+            .animation(.easeOut(duration: 0.3), value: hover)
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
