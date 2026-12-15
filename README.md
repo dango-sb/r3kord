@@ -21,6 +21,9 @@ If you had the older "DJ Set Recorder" app, you can delete it from Applications.
    then go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
    (Or in Terminal: `xattr -dr com.apple.quarantine "/Applications/r3cord.app"`.)
 
+On first launch from Downloads the app offers to move itself to Applications,
+so you can then open it with ⌘ Space → r3cord.
+
 A new build is published automatically after every change.
 
 ### Option B: build it yourself

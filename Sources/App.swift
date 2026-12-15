@@ -23,6 +23,7 @@ struct R3cordApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        if Installer.offerMoveIfNeeded() { return }
         RecorderModel.shared.launch()
     }
 
