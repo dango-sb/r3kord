@@ -44,6 +44,13 @@ final class CaptureEngine {
     private let lock = NSLock()
     private var shared = Snapshot()
     private var gain: Float = 1
+    // Real incoming sample rate, measured against the host clock.
+    private var measureStartNanos: UInt64 = 0
+    private var measureFrames: Int64 = 0
+    private var measuredRate: Double?
+    // Current recording (main thread)
+    private var recordingURL: URL?
+    private var recordingFileRate: Double = 0
     static let ringSize = 16_384   // power of two
     private let ring: UnsafeMutablePointer<Float>
     private var ringIndex = 0
@@ -62,6 +69,11 @@ final class CaptureEngine {
 
     func start(_ config: Config) throws {
         stop()
+        lock.lock()
+        measureStartNanos = 0
+        measureFrames = 0
+        measuredRate = nil
+        lock.unlock()
         do {
             try startUnchecked(config)
         } catch {
@@ -175,6 +187,19 @@ final class CaptureEngine {
         }
     }
 
+    /// The sample rate the audio really arrives at (falls back to the reported one).
+    var effectiveSampleRate: Double {
+        lock.lock(); defer { lock.unlock() }
+        return measuredRate ?? sampleRate
+    }
+
+    private static let standardRates: [Double] = [22_050, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
+
+    private static func snapRate(_ rate: Double) -> Double {
+        let nearest = standardRates.min { abs($0 - rate) < abs($1 - rate) } ?? rate
+        return abs(nearest - rate) / nearest < 0.02 ? nearest : rate.rounded()
+    }
+
     // MARK: Recording
 
     func startRecording(to url: URL) throws {
@@ -195,11 +220,44 @@ final class CaptureEngine {
         shared.clipped = false
         lock.unlock()
         ioQueue.sync { file = newFile }
+        recordingURL = url
+        recordingFileRate = sampleRate
     }
 
-    /// Closing the file (releasing it) finalizes the WAV header.
+    /// Closing the file (releasing it) finalizes the WAV header. If the audio really
+    /// arrived at a different rate than the file was created with, the header is
+    /// corrected so the recording plays at the right speed and pitch.
     func stopRecording() {
         ioQueue.sync { file = nil }
+        guard let url = recordingURL else { return }
+        recordingURL = nil
+        let real = effectiveSampleRate
+        if abs(real - recordingFileRate) / recordingFileRate > 0.005 {
+            try? Self.patchWAVSampleRate(url, rate: UInt32(real))
+        }
+    }
+
+    static func patchWAVSampleRate(_ url: URL, rate: UInt32) throws {
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: 12)   // skip "RIFF" <size> "WAVE"
+        while true {
+            guard let header = try handle.read(upToCount: 8), header.count == 8 else { return }
+            let id = String(decoding: header.prefix(4), as: UTF8.self)
+            let size = UInt32(littleEndian: header.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) })
+            let dataStart = try handle.offset()
+            if id == "fmt " {
+                guard let fmt = try handle.read(upToCount: 16), fmt.count == 16 else { return }
+                let blockAlign = UInt16(littleEndian: fmt.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt16.self) })
+                var newRate = rate.littleEndian
+                var byteRate = (rate * UInt32(blockAlign)).littleEndian
+                try handle.seek(toOffset: dataStart + 4)
+                try handle.write(contentsOf: Data(bytes: &newRate, count: 4))
+                try handle.write(contentsOf: Data(bytes: &byteRate, count: 4))
+                return
+            }
+            try handle.seek(toOffset: dataStart + UInt64(size) + UInt64(size & 1))
+        }
     }
 
     // MARK: Levels & samples
@@ -314,7 +372,19 @@ final class CaptureEngine {
             }
         }
 
+        let now = DispatchTime.now().uptimeNanoseconds
         lock.lock()
+        // Measure the real rate: skip the first 0.5 s (start-up bursts), then count frames.
+        if measureStartNanos == 0 {
+            measureStartNanos = now + 500_000_000
+            measureFrames = 0
+        } else if now >= measureStartNanos {
+            measureFrames += Int64(frames)
+            let seconds = Double(now - measureStartNanos) / 1e9
+            if seconds >= 2 {
+                measuredRate = Self.snapRate(Double(measureFrames) / seconds)
+            }
+        }
         shared.peakL = max(shared.peakL, peakL)
         shared.peakR = max(shared.peakR, peakR)
         if peakL >= 0.999 || peakR >= 0.999 { shared.clipped = true }

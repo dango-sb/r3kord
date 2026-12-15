@@ -65,6 +65,8 @@ final class RecorderModel: ObservableObject {
     private var holdUntilL = Date.distantPast
     private var holdUntilR = Date.distantPast
     private var recentPeaks: [Float] = []
+    private var statusPrefix = ""
+    private var shownRate: Double = 0
 
     private init() {
         let d = UserDefaults.standard
@@ -225,8 +227,8 @@ final class RecorderModel: ObservableObject {
             let what = source == .rekordbox ? "rekordbox" : "all audio"
             let device = selectedDevice?.name ?? "output"
             let channels = option?.stream == nil ? "stereo" : (option?.title.components(separatedBy: " (").first ?? "")
-            let rate = String(format: "%g", engine.sampleRate / 1000)
-            statusText = "\(what) → \(device) · \(channels) · \(rate) kHz"
+            statusPrefix = "\(what) → \(device) · \(channels)"
+            shownRate = 0
         } catch {
             isCapturing = false
             statusText = "no audio connection"
@@ -326,8 +328,16 @@ final class RecorderModel: ObservableObject {
 
         updateSpectrum()
 
+        if isCapturing {
+            let rate = engine.effectiveSampleRate
+            if rate != shownRate {
+                shownRate = rate
+                statusText = "\(statusPrefix) · \(String(format: "%g", rate / 1000)) kHz"
+            }
+        }
+
         if isRecording {
-            elapsed = Double(snap.framesWritten) / engine.sampleRate
+            elapsed = Double(snap.framesWritten) / engine.effectiveSampleRate
             bytesWritten = snap.framesWritten * 6
             if let error = snap.writeError {
                 stopRecording()
@@ -340,7 +350,7 @@ final class RecorderModel: ObservableObject {
         let fresh: [Float]
         if isCapturing {
             engine.copyLatestSamples(into: sampleScratch, count: SpectrumAnalyzer.fftSize)
-            fresh = analyzer.analyze(sampleScratch, sampleRate: engine.sampleRate)
+            fresh = analyzer.analyze(sampleScratch, sampleRate: engine.effectiveSampleRate)
         } else {
             fresh = Array(repeating: SpectrumAnalyzer.floorDB, count: RecorderModel.bandCount)
         }
